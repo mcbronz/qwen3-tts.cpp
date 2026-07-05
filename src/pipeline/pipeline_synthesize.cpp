@@ -1357,10 +1357,14 @@ tts_result pipeline_internal::ops::synthesize_internal(Qwen3TTS & self,
 
     std::vector<int32_t> generated_codes;
     tts_code_frame_callback_t frame_callback;
-    if (streaming) {
+    const bool wants_progress = (bool) self.progress_callback_;
+    if (streaming || wants_progress) {
         frame_callback = [&](const int32_t * frame_codes, int32_t frame_codebooks, int32_t frame_index) {
             if (self.progress_callback_) {
                 self.progress_callback_(frame_index + 1, params.max_audio_tokens);
+            }
+            if (!streaming) {
+                return true;
             }
             if (frame_codebooks != self.transformer_.get_config().n_codebooks) {
                 stream_error = "Streaming frame codebook count mismatch";
@@ -1380,7 +1384,7 @@ tts_result pipeline_internal::ops::synthesize_internal(Qwen3TTS & self,
                                     reference_codes_ptr ? reference_codes_ptr->codes.data() : nullptr,
                                     reference_codes_ptr ? reference_codes_ptr->n_frames : 0,
                                     reference_codes_ptr ? reference_codes_ptr->n_codebooks : 0,
-                                    streaming ? &frame_callback : nullptr)) {
+                                    (streaming || wants_progress) ? &frame_callback : nullptr)) {
         result.error_msg = stream_error.empty()
             ? "Failed to generate speech codes: " + self.transformer_.get_error()
             : stream_error;
