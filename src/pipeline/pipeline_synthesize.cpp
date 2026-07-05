@@ -89,6 +89,24 @@ int32_t duration_sec_to_codec_frames(const audio_decoder_config & cfg,
     return std::max<int32_t>(min_frames, frames);
 }
 
+bool align_icl_reference_sample_count(int32_t n_samples,
+                                      int32_t & aligned_samples,
+                                      std::string & error_msg) {
+    if (n_samples < qwen3_tts_codec_hop_length) {
+        char buf[192];
+        snprintf(buf, sizeof(buf),
+                 "ICL reference audio is too short for speech tokenization: got %d samples, need at least %d",
+                 n_samples, qwen3_tts_codec_hop_length);
+        error_msg = buf;
+        aligned_samples = 0;
+        return false;
+    }
+
+    aligned_samples = (n_samples / qwen3_tts_codec_hop_length) *
+        qwen3_tts_codec_hop_length;
+    return true;
+}
+
 class text_span_estimator {
 public:
     void reset(const std::string & text, int32_t sample_rate) {
@@ -575,18 +593,21 @@ tts_result Qwen3TTS::synthesize_with_voice(const std::string & text,
                 result.error_msg = "Failed to load speaker encoder: " + audio_encoder_.get_error();
                 return result;
             }
+            result.t_reference_speaker_load_ms = get_time_ms() - t_encoder_load_start;
             encoder_loaded_ = true;
             if (params.print_timing) {
                 fprintf(stderr, "  Speaker encoder lazy-loaded in %lld ms\n",
-                        (long long) (get_time_ms() - t_encoder_load_start));
+                        (long long) result.t_reference_speaker_load_ms);
                 log_memory_usage("voice/after-encoder-load");
             }
         }
 
+        const int64_t t_speaker_encode_start = get_time_ms();
         if (!audio_encoder_.encode(ref_samples, n_ref_samples, speaker_embedding)) {
             result.error_msg = "Failed to extract speaker embedding: " + audio_encoder_.get_error();
             return result;
         }
+        result.t_reference_speaker_encode_ms = get_time_ms() - t_speaker_encode_start;
         if (needs_reference_codes) {
             if (tokenizer_model_path_.empty()) {
                 result.error_msg = "Internal error: missing tokenizer model path for speech tokenizer encoder";
@@ -603,20 +624,33 @@ tts_result Qwen3TTS::synthesize_with_voice(const std::string & text,
                     result.error_msg = "Failed to load speech tokenizer encoder: " + speech_encoder_.get_error();
                     return result;
                 }
+                result.t_reference_speech_load_ms = get_time_ms() - t_speech_encoder_load_start;
                 speech_encoder_loaded_ = true;
                 speech_encoder_cuda_enabled_ = speech_encoder_cuda;
                 if (params.print_timing) {
                     fprintf(stderr, "  Speech tokenizer encoder lazy-loaded in %lld ms\n",
-                            (long long) (get_time_ms() - t_speech_encoder_load_start));
+                            (long long) result.t_reference_speech_load_ms);
                     log_memory_usage("voice/after-speech-encoder-load");
                 }
             }
             speech_codes reference_codes;
-            if (!speech_encoder_.encode(ref_samples, n_ref_samples, reference_codes)) {
+            int32_t n_code_ref_samples = 0;
+            if (!align_icl_reference_sample_count(n_ref_samples, n_code_ref_samples,
+                                                  result.error_msg)) {
+                return result;
+            }
+            const int64_t t_speech_encode_start = get_time_ms();
+            if (!speech_encoder_.encode(ref_samples, n_code_ref_samples, reference_codes)) {
                 result.error_msg = "Failed to tokenize reference audio: " + speech_encoder_.get_error();
                 return result;
             }
+            result.t_reference_speech_encode_ms = get_time_ms() - t_speech_encode_start;
             if (params.print_progress) {
+                if (n_code_ref_samples != n_ref_samples) {
+                    fprintf(stderr,
+                            "Reference audio truncated for ICL codes: %d -> %d samples\n",
+                            n_ref_samples, n_code_ref_samples);
+                }
                 fprintf(stderr, "Reference audio tokenized: %d frames x %d codebooks\n",
                         reference_codes.n_frames, reference_codes.n_codebooks);
             }
@@ -791,17 +825,21 @@ tts_result Qwen3TTS::synthesize_with_voice_streaming(
                 result.error_msg = "Internal error: missing TTS model path for lazy encoder load";
                 return result;
             }
+            const int64_t t_encoder_load_start = get_time_ms();
             if (!audio_encoder_.load_model(speaker_encoder_model_path_)) {
                 result.error_msg = "Failed to load speaker encoder: " + audio_encoder_.get_error();
                 return result;
             }
+            result.t_reference_speaker_load_ms = get_time_ms() - t_encoder_load_start;
             encoder_loaded_ = true;
         }
 
+        const int64_t t_speaker_encode_start = get_time_ms();
         if (!audio_encoder_.encode(ref_samples, n_ref_samples, speaker_embedding)) {
             result.error_msg = "Failed to extract speaker embedding: " + audio_encoder_.get_error();
             return result;
         }
+        result.t_reference_speaker_encode_ms = get_time_ms() - t_speaker_encode_start;
         if (needs_reference_codes) {
             if (tokenizer_model_path_.empty()) {
                 result.error_msg = "Internal error: missing tokenizer model path for speech tokenizer encoder";
@@ -813,18 +851,27 @@ tts_result Qwen3TTS::synthesize_with_voice_streaming(
                 speech_encoder_cuda_enabled_ = false;
             }
             if (!speech_encoder_loaded_) {
+                const int64_t t_speech_encoder_load_start = get_time_ms();
                 if (!speech_encoder_.load_model(tokenizer_model_path_, !speech_encoder_cuda)) {
                     result.error_msg = "Failed to load speech tokenizer encoder: " + speech_encoder_.get_error();
                     return result;
                 }
+                result.t_reference_speech_load_ms = get_time_ms() - t_speech_encoder_load_start;
                 speech_encoder_loaded_ = true;
                 speech_encoder_cuda_enabled_ = speech_encoder_cuda;
             }
             speech_codes reference_codes;
-            if (!speech_encoder_.encode(ref_samples, n_ref_samples, reference_codes)) {
+            int32_t n_code_ref_samples = 0;
+            if (!align_icl_reference_sample_count(n_ref_samples, n_code_ref_samples,
+                                                  result.error_msg)) {
+                return result;
+            }
+            const int64_t t_speech_encode_start = get_time_ms();
+            if (!speech_encoder_.encode(ref_samples, n_code_ref_samples, reference_codes)) {
                 result.error_msg = "Failed to tokenize reference audio: " + speech_encoder_.get_error();
                 return result;
             }
+            result.t_reference_speech_encode_ms = get_time_ms() - t_speech_encode_start;
             effective_params.reference_codes = std::move(reference_codes);
         }
 
@@ -1001,13 +1048,15 @@ bool Qwen3TTS::extract_icl_prompt(const std::string & reference_audio,
 
     icl_prompt extracted;
     fprintf(stderr, "  Encoding ICL speaker embedding...\n");
+    const int64_t t_speaker_encode_start = get_time_ms();
     if (!audio_encoder_.encode(ref_samples.data(), (int32_t) ref_samples.size(),
                                extracted.speaker_embedding)) {
         error_msg_ = "Failed to extract speaker embedding: " + audio_encoder_.get_error();
         return false;
     }
-    fprintf(stderr, "  ICL speaker embedding encoded: %zu floats\n",
-            extracted.speaker_embedding.size());
+    const int64_t t_speaker_encode_ms = get_time_ms() - t_speaker_encode_start;
+    fprintf(stderr, "  ICL speaker embedding encoded: %zu floats in %lld ms\n",
+            extracted.speaker_embedding.size(), (long long) t_speaker_encode_ms);
 
     const int expected_dim = audio_encoder_.get_config().embedding_dim;
     if ((int) extracted.speaker_embedding.size() != expected_dim) {
@@ -1043,11 +1092,26 @@ bool Qwen3TTS::extract_icl_prompt(const std::string & reference_audio,
         log_memory_usage("icl/after-speech-encoder-load");
     }
 
-    if (!speech_encoder_.encode(ref_samples.data(), (int32_t) ref_samples.size(),
+    int32_t n_code_ref_samples = 0;
+    if (!align_icl_reference_sample_count((int32_t) ref_samples.size(), n_code_ref_samples,
+                                          error_msg_)) {
+        return false;
+    }
+    if (n_code_ref_samples != (int32_t) ref_samples.size()) {
+        fprintf(stderr, "  ICL reference audio truncated for codes: %zu -> %d samples\n",
+                ref_samples.size(), n_code_ref_samples);
+    }
+    const int64_t t_speech_encode_start = get_time_ms();
+    if (!speech_encoder_.encode(ref_samples.data(), n_code_ref_samples,
                                 extracted.reference_codes)) {
         error_msg_ = "Failed to tokenize reference audio: " + speech_encoder_.get_error();
         return false;
     }
+    const int64_t t_speech_encode_ms = get_time_ms() - t_speech_encode_start;
+    fprintf(stderr, "  ICL reference audio tokenized: %d frames x %d codebooks in %lld ms\n",
+            extracted.reference_codes.n_frames,
+            extracted.reference_codes.n_codebooks,
+            (long long) t_speech_encode_ms);
     if (!models_loaded_) {
         speech_encoder_.unload_model();
         speech_encoder_loaded_ = false;
@@ -1071,11 +1135,15 @@ bool Qwen3TTS::extract_icl_prompt(const std::string & reference_audio,
     }
 
     extracted.reference_text = reference_text;
+    const int64_t t_reference_text_start = get_time_ms();
     extracted.reference_token_ids = tokenizer_.encode_reference_for_tts(reference_text);
     if (extracted.reference_token_ids.empty()) {
         error_msg_ = "Failed to tokenize reference text";
         return false;
     }
+    fprintf(stderr, "  ICL reference text tokenized: %zu tokens in %lld ms\n",
+            extracted.reference_token_ids.size(),
+            (long long) (get_time_ms() - t_reference_text_start));
 
     if (encode_time_ms) {
         *encode_time_ms = get_time_ms() - t_encode_start;

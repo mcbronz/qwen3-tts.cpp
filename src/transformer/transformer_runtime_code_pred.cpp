@@ -145,9 +145,20 @@ bool transformer_internal::ops::predict_codes_autoregressive_coreml(TTSTransform
 #endif
 
     auto sample_or_argmax = [&](float * logits_ptr, int32_t vocab_size) -> int32_t {
-        return transformer_sample_top_k_p(logits_ptr, vocab_size,
-                                          temperature, top_k, top_p,
-                                          1.0f, nullptr, 0, sampling);
+#ifdef QWEN3_TTS_TIMING
+        auto t_sample_start = clk::now();
+#endif
+        const int32_t token = transformer_sample_top_k_p(logits_ptr, vocab_size,
+                                                         temperature, top_k, top_p,
+                                                         1.0f, nullptr, 0, sampling);
+#ifdef QWEN3_TTS_TIMING
+        auto t_sample_end = clk::now();
+        if (impl->timing) {
+            impl->timing->t_code_pred_sampling_ms +=
+                std::chrono::duration<double, std::milli>(t_sample_end - t_sample_start).count();
+        }
+#endif
+        return token;
     };
 
     memcpy(seq_embd.data(), hidden, (size_t) cfg.hidden_size * sizeof(float));
@@ -281,9 +292,20 @@ bool TTSTransformer::predict_codes_autoregressive(const float * hidden, int32_t 
     transformer_sampling_state sampling{resolve_sampling_seed(seed), local_subseq};
 
     auto sample_or_argmax = [&](float * logits_ptr, int32_t vocab_size) -> int32_t {
-        return transformer_sample_top_k_p(logits_ptr, vocab_size,
-                                          temperature, top_k, top_p,
-                                          1.0f, nullptr, 0, sampling);
+#ifdef QWEN3_TTS_TIMING
+        auto t_sample_start = clk::now();
+#endif
+        const int32_t token = transformer_sample_top_k_p(logits_ptr, vocab_size,
+                                                         temperature, top_k, top_p,
+                                                         1.0f, nullptr, 0, sampling);
+#ifdef QWEN3_TTS_TIMING
+        auto t_sample_end = clk::now();
+        if (impl_->timing) {
+            impl_->timing->t_code_pred_sampling_ms +=
+                std::chrono::duration<double, std::milli>(t_sample_end - t_sample_start).count();
+        }
+#endif
+        return token;
     };
 
     if (trace_frame_enabled && hidden) {
@@ -374,7 +396,11 @@ bool TTSTransformer::predict_codes_autoregressive(const float * hidden, int32_t 
         }
 #ifdef QWEN3_TTS_TIMING
         t1 = clk::now();
-        if (impl_->timing) impl_->timing->t_code_pred_data_ms += std::chrono::duration<double, std::milli>(t1 - t0).count();
+        if (impl_->timing) {
+            const double dt_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+            impl_->timing->t_code_pred_data_ms += dt_ms;
+            impl_->timing->t_code_pred_input_upload_ms += dt_ms;
+        }
 #endif
 
 #ifdef QWEN3_TTS_TIMING
@@ -402,6 +428,14 @@ bool TTSTransformer::predict_codes_autoregressive(const float * hidden, int32_t 
 #endif
         ggml_backend_tensor_get(logits, logits_data.data(), 0,
                                 cfg.code_pred_vocab_size * sizeof(float));
+#ifdef QWEN3_TTS_TIMING
+        t1 = clk::now();
+        if (impl_->timing) {
+            const double dt_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+            impl_->timing->t_code_pred_data_ms += dt_ms;
+            impl_->timing->t_code_pred_logits_read_ms += dt_ms;
+        }
+#endif
 
         if (trace_frame_enabled && 0 < trace_cfg.max_code_steps) {
             char logits_name[128];
@@ -414,10 +448,17 @@ bool TTSTransformer::predict_codes_autoregressive(const float * hidden, int32_t 
 
         output[0] = sample_or_argmax(logits_data.data(), cfg.code_pred_vocab_size);
 
+#ifdef QWEN3_TTS_TIMING
+        t0 = clk::now();
+#endif
         ggml_backend_sched_reset(impl_->state.sched);
 #ifdef QWEN3_TTS_TIMING
         t1 = clk::now();
-        if (impl_->timing) impl_->timing->t_code_pred_data_ms += std::chrono::duration<double, std::milli>(t1 - t0).count();
+        if (impl_->timing) {
+            const double dt_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+            impl_->timing->t_code_pred_data_ms += dt_ms;
+            impl_->timing->t_code_pred_sched_reset_ms += dt_ms;
+        }
         if (impl_->timing) impl_->timing->t_code_pred_prefill_ms += std::chrono::duration<double, std::milli>(t1 - t_pf_start).count();
 #endif
     }
@@ -488,7 +529,11 @@ bool TTSTransformer::predict_codes_autoregressive(const float * hidden, int32_t 
         }
 #ifdef QWEN3_TTS_TIMING
         t1 = clk::now();
-        if (impl_->timing) impl_->timing->t_code_pred_data_ms += std::chrono::duration<double, std::milli>(t1 - t0).count();
+        if (impl_->timing) {
+            const double dt_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+            impl_->timing->t_code_pred_data_ms += dt_ms;
+            impl_->timing->t_code_pred_input_upload_ms += dt_ms;
+        }
 #endif
 
 #ifdef QWEN3_TTS_TIMING
@@ -516,6 +561,14 @@ bool TTSTransformer::predict_codes_autoregressive(const float * hidden, int32_t 
 #endif
         ggml_backend_tensor_get(logits, logits_data.data(), 0,
                                 cfg.code_pred_vocab_size * sizeof(float));
+#ifdef QWEN3_TTS_TIMING
+        t1 = clk::now();
+        if (impl_->timing) {
+            const double dt_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+            impl_->timing->t_code_pred_data_ms += dt_ms;
+            impl_->timing->t_code_pred_logits_read_ms += dt_ms;
+        }
+#endif
 
         if (trace_frame_enabled && step < trace_cfg.max_code_steps) {
             char logits_name[128];
@@ -528,10 +581,17 @@ bool TTSTransformer::predict_codes_autoregressive(const float * hidden, int32_t 
 
         output[step] = sample_or_argmax(logits_data.data(), cfg.code_pred_vocab_size);
 
+#ifdef QWEN3_TTS_TIMING
+        t0 = clk::now();
+#endif
         ggml_backend_sched_reset(impl_->state.sched);
 #ifdef QWEN3_TTS_TIMING
         t1 = clk::now();
-        if (impl_->timing) impl_->timing->t_code_pred_data_ms += std::chrono::duration<double, std::milli>(t1 - t0).count();
+        if (impl_->timing) {
+            const double dt_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+            impl_->timing->t_code_pred_data_ms += dt_ms;
+            impl_->timing->t_code_pred_sched_reset_ms += dt_ms;
+        }
 #endif
     }
 #ifdef QWEN3_TTS_TIMING

@@ -72,6 +72,10 @@ void TTSTransformer::unload_model() {
     impl_->state.code_pred_static_mask_n_ctx = 0;
     last_hidden_.clear();
     impl_->embd_row_fp16_scratch.clear();
+    impl_->cached_reference_code_key.clear();
+    impl_->cached_reference_codec_embed.clear();
+    impl_->cached_reference_frames = 0;
+    impl_->cached_reference_codebooks = 0;
 }
 
 bool TTSTransformer::load_model(const std::string & model_path) {

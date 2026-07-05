@@ -23,6 +23,13 @@ struct tts_timing {
     double t_prefill_graph_alloc_ms = 0;
     double t_prefill_compute_ms = 0;
     double t_prefill_data_ms = 0;
+    double t_prefill_special_text_proj_ms = 0;
+    double t_prefill_instruct_text_proj_ms = 0;
+    double t_prefill_role_text_proj_ms = 0;
+    double t_prefill_body_text_proj_ms = 0;
+    double t_prefill_codec_lookup_ms = 0;
+    double t_prefill_ref_code_embed_ms = 0;
+    double t_prefill_compose_ms = 0;
 
     double t_talker_forward_ms = 0;
     double t_talker_graph_build_ms = 0;
@@ -38,11 +45,17 @@ struct tts_timing {
     double t_code_pred_graph_alloc_ms = 0;
     double t_code_pred_compute_ms = 0;
     double t_code_pred_data_ms = 0;
+    double t_code_pred_input_upload_ms = 0;
+    double t_code_pred_logits_read_ms = 0;
+    double t_code_pred_sampling_ms = 0;
+    double t_code_pred_sched_reset_ms = 0;
     double t_code_pred_coreml_ms = 0;
 
     double t_embed_lookup_ms = 0;
 
     int32_t n_frames = 0;
+    int32_t n_prefill_tokens = 0;
+    int32_t n_trailing_tokens = 0;
     double t_generate_total_ms = 0;
 };
 #endif
@@ -139,6 +152,10 @@ struct tts_transformer_private {
     tts_transformer_model model;
     tts_transformer_state state;
     std::vector<ggml_fp16_t> embd_row_fp16_scratch;
+    std::vector<int32_t> cached_reference_code_key;
+    std::vector<float> cached_reference_codec_embed;
+    int32_t cached_reference_frames = 0;
+    int32_t cached_reference_codebooks = 0;
     CoreMLCodePredictor coreml_code_predictor;
     bool use_coreml_code_predictor = false;
     std::string coreml_code_predictor_path;

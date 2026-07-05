@@ -101,6 +101,30 @@ bool TTSTransformer::forward_prefill(const float * prefill_embd, int32_t n_token
         }
         ggml_backend_tensor_set(inp_mrope_pos, positions.data(), 0, write_size);
     }
+
+    struct ggml_tensor * inp_mask = ggml_graph_get_tensor(gf, "inp_mask");
+    if (inp_mask) {
+        const int32_t n_kv_pad = (int32_t) inp_mask->ne[0];
+        const size_t mask_size = (size_t) n_tokens * (size_t) n_kv_pad;
+        auto & mask = impl_->state.talker_mask;
+        if (mask.size() != mask_size) {
+            mask.resize(mask_size);
+        }
+        const ggml_fp16_t zero_fp16 = ggml_fp32_to_fp16(0.0f);
+        const ggml_fp16_t neg_inf_fp16 = ggml_fp32_to_fp16(-INFINITY);
+        for (size_t i = 0; i < mask.size(); ++i) {
+            mask[i] = neg_inf_fp16;
+        }
+        for (int32_t q = 0; q < n_tokens; ++q) {
+            const int32_t q_pos = n_past + q;
+            const int32_t last_k = std::min<int32_t>(q_pos, n_kv_pad - 1);
+            ggml_fp16_t * row = mask.data() + (size_t) q * (size_t) n_kv_pad;
+            for (int32_t k = 0; k <= last_k; ++k) {
+                row[k] = zero_fp16;
+            }
+        }
+        ggml_backend_tensor_set(inp_mask, mask.data(), 0, mask.size() * sizeof(ggml_fp16_t));
+    }
 #ifdef QWEN3_TTS_TIMING
     t1 = clk::now();
     if (impl_->timing) impl_->timing->t_prefill_data_ms += std::chrono::duration<double, std::milli>(t1 - t0).count();

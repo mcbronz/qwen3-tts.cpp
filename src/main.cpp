@@ -116,6 +116,19 @@ static void print_result_timing(const qwen3_tts::tts_result & result) {
     fprintf(stderr, "  Load:      %6lld ms\n", (long long) result.t_load_ms);
     fprintf(stderr, "  Tokenize:  %6lld ms\n", (long long) result.t_tokenize_ms);
     fprintf(stderr, "  Encode:    %6lld ms\n", (long long) result.t_encode_ms);
+    if (result.t_reference_speaker_load_ms != 0 ||
+        result.t_reference_speaker_encode_ms != 0 ||
+        result.t_reference_speech_load_ms != 0 ||
+        result.t_reference_speech_encode_ms != 0) {
+        fprintf(stderr, "    speaker load:  %6lld ms\n",
+                (long long) result.t_reference_speaker_load_ms);
+        fprintf(stderr, "    speaker enc:   %6lld ms\n",
+                (long long) result.t_reference_speaker_encode_ms);
+        fprintf(stderr, "    speech load:   %6lld ms\n",
+                (long long) result.t_reference_speech_load_ms);
+        fprintf(stderr, "    speech enc:    %6lld ms\n",
+                (long long) result.t_reference_speech_encode_ms);
+    }
     fprintf(stderr, "  Generate:  %6lld ms\n", (long long) result.t_generate_ms);
     fprintf(stderr, "  Decode:    %6lld ms\n", (long long) result.t_decode_ms);
     fprintf(stderr, "    graph build:   %6lld ms %s\n",
@@ -266,7 +279,7 @@ void print_usage(const char * program) {
     fprintf(stderr, "  --stream-left-context-sec <s> Streaming decoder left context (default: 2.0)\n");
     fprintf(stderr, "  --vocoder-left-context-sec <s> ICL vocoder reference context (default: 2.0)\n");
     fprintf(stderr, "  --repetition-penalty <val> Repetition penalty (default: 1.05)\n");
-    fprintf(stderr, "  -l, --language <lang>  Language: en,ru,zh,ja,ko,de,fr,es (default: en)\n");
+    fprintf(stderr, "  -l, --language <lang>  Language: auto,en,ru,zh,ja,ko,de,fr,es (default: auto)\n");
     fprintf(stderr, "  --instruction <instr>  Style/voice instruction\n");
     fprintf(stderr, "  --instruct <text>      Voice steering instructions (e.g. \"whispering\")\n");
     fprintf(stderr, "  -j, --threads <n>      CPU thread count (default: physical cores)\n");
@@ -493,7 +506,8 @@ int main(int argc, char ** argv) {
                 return 1;
             }
             std::string lang = args[i];
-            if (lang == "en" || lang == "english")       params.language_id = 2050;
+            if (lang == "auto")                          params.language_id = -1;
+            else if (lang == "en" || lang == "english")  params.language_id = 2050;
             else if (lang == "ru" || lang == "russian")  params.language_id = 2069;
             else if (lang == "zh" || lang == "chinese")  params.language_id = 2055;
             else if (lang == "ja" || lang == "japanese")  params.language_id = 2058;
@@ -504,7 +518,7 @@ int main(int argc, char ** argv) {
             else if (lang == "it" || lang == "italian")  params.language_id = 2070;
             else if (lang == "pt" || lang == "portuguese") params.language_id = 2071;
             else {
-                fprintf(stderr, "Error: unknown language '%s'. Supported: en,ru,zh,ja,ko,de,fr,es,it,pt\n", lang.c_str());
+                fprintf(stderr, "Error: unknown language '%s'. Supported: auto,en,ru,zh,ja,ko,de,fr,es,it,pt\n", lang.c_str());
                 return 1;
             }
         } else if (arg == "--instruction" || arg == "--instruct") {

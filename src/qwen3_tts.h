@@ -59,8 +59,8 @@ struct tts_params {
     // Repetition penalty for CB0 token generation (HuggingFace style)
     float repetition_penalty = 1.05f;
 
-    // Language ID for codec (2050=en, 2069=ru, 2055=zh, 2058=ja, 2064=ko, 2053=de, 2061=fr, 2054=es)
-    int32_t language_id = 2050;
+    // Language ID for codec (-1=auto, 2050=en, 2069=ru, 2055=zh, 2058=ja, 2064=ko, 2053=de, 2061=fr, 2054=es)
+    int32_t language_id = -1;
 
     // Optional style/voice instruction
     std::string instruction;
@@ -106,6 +106,12 @@ struct tts_result {
     int64_t t_generate_ms = 0;
     int64_t t_decode_ms = 0;
     int64_t t_total_ms = 0;
+
+    // Reference preparation timing breakdown (milliseconds)
+    int64_t t_reference_speaker_load_ms = 0;
+    int64_t t_reference_speaker_encode_ms = 0;
+    int64_t t_reference_speech_load_ms = 0;
+    int64_t t_reference_speech_encode_ms = 0;
 
     // Decoder timing breakdown (milliseconds)
     int64_t t_decode_graph_build_ms = 0;
