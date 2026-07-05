@@ -227,10 +227,13 @@ bool TTSTransformer::load_model(const std::string & model_path) {
         ggml_backend_buffer_clear(impl_->state.hidden_bridge_buffer, 0);
     }
 
-    impl_->state.compute_meta.resize(ggml_tensor_overhead() * QWEN3_TTS_MAX_NODES + ggml_graph_overhead());
+    impl_->state.compute_meta.resize(ggml_tensor_overhead() * QWEN3_TTS_MAX_NODES +
+                                     ggml_graph_overhead_custom(QWEN3_TTS_MAX_NODES, false));
     impl_->state.code_pred_compute_meta.resize(15);
     for (int i = 0; i < 15; ++i) {
-        impl_->state.code_pred_compute_meta[i].resize(ggml_tensor_overhead() * QWEN3_TTS_MAX_NODES + ggml_graph_overhead());
+        impl_->state.code_pred_compute_meta[i].resize(
+            ggml_tensor_overhead() * QWEN3_TTS_MAX_NODES +
+            ggml_graph_overhead_custom(QWEN3_TTS_MAX_NODES, false));
     }
 
     if (!transformer_internal::ops::try_init_coreml_code_predictor(*this, model_path)) {
