@@ -251,6 +251,44 @@ The reference encode bottleneck is clearly speech-tokenizer encoding, not the
 speaker embedding. This matters mostly for cold CLI use or uncached server
 requests. It disappears in preencoded or warm-reference paths.
 
+### Reference Encode-Only Benchmark
+
+Fresh three-run cold extraction benchmark with the Freeman reference and the
+1.7B Q8 talker/tokenizer models:
+
+| Implementation | Wall | Frames | Resampled samples | Code samples |
+| --- | ---: | ---: | ---: | ---: |
+| qwen3 `--extract-icl-prompt` | 3.55 s | 215 | 414337 | 412800 |
+| qwentts `qwen-codec` | 3.08 s | 215 | 414337 | 412800 |
+
+qwen3 averaged:
+
+| Area | Time |
+| --- | ---: |
+| Encoder-only load | 292 ms |
+| Speech tokenizer lazy load | 47 ms |
+| Text tokenizer lazy load | 151 ms |
+| ICL prompt encode total | 2467 ms |
+| Speech tokenizer encode | 1967 ms |
+| Speaker embedding encode | 256 ms |
+
+Interpretation:
+
+- qwen3 is about `0.47 s` slower, roughly `15%`, for this cold reference
+  extraction path.
+- Frame/sample parity now matches qwentts: both resample to `414337`, truncate
+  reference codes to `412800`, and produce `215` codec frames.
+- qwen3's largest measured cost is speech-tokenizer encoding, followed by cold
+  model/tokenizer load overhead. The speaker embedding path is comparatively
+  small.
+- qwentts does not currently split codec compute and speaker extraction as
+  cleanly in its logs, so the next useful step is deeper timing inside
+  `SpeechTokenizerEncoder::encode`, especially SEANet, transformer,
+  downsample/quantizer, backend upload, and readback.
+
+This matters for cold CLI and uncached server requests. Preencoded or warm
+prompt paths avoid most of this cost.
+
 ### ICL Reference Code Frame Alignment
 
 qwen3 was still producing 216 reference speech-code frames for the Freeman
@@ -702,3 +740,50 @@ Recommended follow-up:
 2. If persistent/static Code Predictor graph arenas are resumed, test whether
    the fixed 16-slot masked shape is actually better overall because it supports
    graph reuse/replay.
+
+### Code Predictor Persistent Context Arena Experiment
+
+Tested the qwentts-style graph arena idea in a safer form:
+
+- add one persistent no-alloc `ggml_context` per Code Predictor graph flavor
+- reset the context before each graph build
+- still build a fresh `ggml_cgraph` every call
+- do not reuse stale `ggml_cgraph *` pointers
+
+This avoids the unsafe raw graph-pointer reuse that previously crashed in CUDA
+`get_rows`, while trying to keep graph node addresses stable for backend graph
+caching.
+
+Three-seed timing with persistent contexts:
+
+| Area | Average | Per frame |
+| --- | ---: | ---: |
+| Frames | 111.0 | n/a |
+| Build prompt | 29.0 ms | n/a |
+| Prefill forward | 127.7 ms | n/a |
+| Talker total | 1690.8 ms | 15.23 ms |
+| Code Predictor total | 2463.6 ms | 22.19 ms |
+| Code Predictor prefill | 157.5 ms | 1.42 ms |
+| Code Predictor steps | 2305.8 ms | 20.77 ms |
+| Code Predictor graph build | 59.3 ms | 0.53 ms |
+| Code Predictor graph alloc | 108.9 ms | 0.98 ms |
+| Code Predictor compute | 2210.1 ms | 19.91 ms |
+| Code Predictor data I/O | 35.1 ms | 0.32 ms |
+| Code Predictor sampling | 45.3 ms | 0.41 ms |
+| Total generate | 4319.4 ms | 38.91 ms |
+
+Interpretation:
+
+- This did not materially improve Code Predictor timing on this GTX 1070 Max-Q.
+- Code Predictor total remained around `22.2 ms/frame`, close to the previous
+  masked-shape baseline.
+- The graph build/alloc counters also stayed essentially unchanged because the
+  scheduler still allocates each freshly built graph.
+- The code change was reverted; only this note remains.
+
+Recommended follow-up:
+
+1. Do not retry simple persistent no-alloc contexts alone.
+2. A future graph-arena attempt needs stronger evidence that the active GGML
+   backend is actually caching/replaying by stable node address, or it needs a
+   deeper scheduler/CUDA graph integration than this reset-context experiment.
