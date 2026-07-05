@@ -264,7 +264,7 @@ struct ggml_cgraph * transformer_internal::ops::build_code_pred_prefill_graph(TT
 
         struct ggml_tensor * KQV_fa = ggml_flash_attn_ext(ctx0, Q, Kfull, Vfull, inp_mask, KQscale, 0.0f, 0.0f);
         ggml_flash_attn_ext_set_prec(KQV_fa, GGML_PREC_F32);
-        cur = ggml_cont_2d(ctx0, KQV_fa, n_head * head_dim, n_tokens);
+        cur = ggml_reshape_2d(ctx0, KQV_fa, n_head * head_dim, n_tokens);
         cur = ggml_mul_mat(ctx0, layer.attn_output, cur);
         cur = ggml_add(ctx0, cur, inpL);
         struct ggml_tensor * inpFF = cur;
@@ -433,7 +433,7 @@ struct ggml_cgraph * transformer_internal::ops::build_code_pred_step_graph(TTSTr
             struct ggml_tensor * KQV_fa = ggml_flash_attn_ext(ctx0, Q, K, V, KQ_mask,
                                                               1.0f / sqrtf((float) head_dim), 0.0f, 0.0f);
             ggml_flash_attn_ext_set_prec(KQV_fa, GGML_PREC_F32);
-            cur = ggml_cont_2d(ctx0, KQV_fa, n_head * head_dim, n_tokens);
+            cur = ggml_reshape_2d(ctx0, KQV_fa, n_head * head_dim, n_tokens);
         } else {
             struct ggml_tensor * KQ = ggml_mul_mat(ctx0, K, Q);
             KQ = ggml_scale(ctx0, KQ, KQscale);
