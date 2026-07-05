@@ -123,7 +123,9 @@ struct tts_transformer_state {
     std::vector<uint8_t> compute_meta;
     std::vector<std::vector<uint8_t>> code_pred_compute_meta;
     std::vector<ggml_fp16_t> talker_mask;
-    std::vector<ggml_fp16_t> code_pred_mask;
+    std::vector<ggml_fp16_t> code_pred_prefill_mask;
+    std::vector<ggml_fp16_t> code_pred_step_masks;
+    int32_t code_pred_static_mask_n_ctx = 0;
 
     struct ggml_context * hidden_bridge_ctx = nullptr;
     ggml_backend_buffer_t hidden_bridge_buffer = nullptr;

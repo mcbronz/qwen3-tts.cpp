@@ -109,6 +109,9 @@ bool TTSTransformer::init_code_pred_kv_cache(int32_t n_ctx) {
     impl_->state.code_pred_cache.n_kv_heads = cfg.code_pred_n_key_value_heads;
     impl_->state.code_pred_cache.n_layers = cfg.code_pred_layers;
     reset_scheduler_reserve_state(impl_->state);
+    impl_->state.code_pred_prefill_mask.clear();
+    impl_->state.code_pred_step_masks.clear();
+    impl_->state.code_pred_static_mask_n_ctx = 0;
 
     const size_t n_tensors = cfg.code_pred_layers * 2;
     const size_t ctx_size = n_tensors * ggml_tensor_overhead();

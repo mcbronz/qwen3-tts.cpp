@@ -67,7 +67,9 @@ void TTSTransformer::unload_model() {
     impl_->state.compute_meta.clear();
     impl_->state.code_pred_compute_meta.clear();
     impl_->state.talker_mask.clear();
-    impl_->state.code_pred_mask.clear();
+    impl_->state.code_pred_prefill_mask.clear();
+    impl_->state.code_pred_step_masks.clear();
+    impl_->state.code_pred_static_mask_n_ctx = 0;
     last_hidden_.clear();
     impl_->embd_row_fp16_scratch.clear();
 }
