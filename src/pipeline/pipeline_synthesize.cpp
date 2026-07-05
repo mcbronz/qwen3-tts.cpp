@@ -30,6 +30,37 @@ bool speech_encoder_cuda_enabled() {
            env_flag_enabled(qwen3_tts_speech_encoder_cuda_env);
 }
 
+int64_t timing_ms(double value) {
+    return value > 0.0 ? (int64_t) (value + 0.5) : 0;
+}
+
+void copy_reference_speech_timing(tts_result & result,
+                                  const speech_tokenizer_encoder_timing & timing) {
+    result.t_reference_speech_project_ms = timing_ms(timing.project_ms);
+    result.t_reference_speech_graph_build_ms = timing_ms(timing.project_graph_build_ms);
+    result.t_reference_speech_graph_alloc_ms = timing_ms(timing.project_graph_alloc_ms);
+    result.t_reference_speech_input_upload_ms = timing_ms(timing.project_input_upload_ms);
+    result.t_reference_speech_mask_prepare_ms = timing_ms(timing.project_mask_prepare_ms);
+    result.t_reference_speech_graph_compute_ms = timing_ms(timing.project_compute_ms);
+    result.t_reference_speech_output_read_ms = timing_ms(timing.project_output_read_ms);
+    result.t_reference_speech_quantize_ms = timing_ms(timing.quantize_ms);
+    result.t_reference_speech_quantize_semantic_ms = timing_ms(timing.quantize_semantic_ms);
+    result.t_reference_speech_quantize_acoustic_ms = timing_ms(timing.quantize_acoustic_ms);
+}
+
+void print_reference_speech_timing(const speech_tokenizer_encoder_timing & timing) {
+    fprintf(stderr, "    speech project: %6lld ms\n", (long long) timing_ms(timing.project_ms));
+    fprintf(stderr, "      graph build:  %6lld ms\n", (long long) timing_ms(timing.project_graph_build_ms));
+    fprintf(stderr, "      graph alloc:  %6lld ms\n", (long long) timing_ms(timing.project_graph_alloc_ms));
+    fprintf(stderr, "      input upload: %6lld ms\n", (long long) timing_ms(timing.project_input_upload_ms));
+    fprintf(stderr, "      mask prepare: %6lld ms\n", (long long) timing_ms(timing.project_mask_prepare_ms));
+    fprintf(stderr, "      graph compute:%6lld ms\n", (long long) timing_ms(timing.project_compute_ms));
+    fprintf(stderr, "      output read:  %6lld ms\n", (long long) timing_ms(timing.project_output_read_ms));
+    fprintf(stderr, "    speech quant:   %6lld ms\n", (long long) timing_ms(timing.quantize_ms));
+    fprintf(stderr, "      semantic VQ:  %6lld ms\n", (long long) timing_ms(timing.quantize_semantic_ms));
+    fprintf(stderr, "      acoustic VQ:  %6lld ms\n", (long long) timing_ms(timing.quantize_acoustic_ms));
+}
+
 bool write_codes_file(const std::string & path,
                       const std::vector<int32_t> & codes,
                       int32_t n_frames,
@@ -645,6 +676,7 @@ tts_result Qwen3TTS::synthesize_with_voice(const std::string & text,
                 return result;
             }
             result.t_reference_speech_encode_ms = get_time_ms() - t_speech_encode_start;
+            copy_reference_speech_timing(result, speech_encoder_.get_last_timing());
             if (params.print_progress) {
                 if (n_code_ref_samples != n_ref_samples) {
                     fprintf(stderr,
@@ -872,6 +904,7 @@ tts_result Qwen3TTS::synthesize_with_voice_streaming(
                 return result;
             }
             result.t_reference_speech_encode_ms = get_time_ms() - t_speech_encode_start;
+            copy_reference_speech_timing(result, speech_encoder_.get_last_timing());
             effective_params.reference_codes = std::move(reference_codes);
         }
 
@@ -1112,6 +1145,7 @@ bool Qwen3TTS::extract_icl_prompt(const std::string & reference_audio,
             extracted.reference_codes.n_frames,
             extracted.reference_codes.n_codebooks,
             (long long) t_speech_encode_ms);
+    print_reference_speech_timing(speech_encoder_.get_last_timing());
     if (!models_loaded_) {
         speech_encoder_.unload_model();
         speech_encoder_loaded_ = false;
@@ -1425,6 +1459,15 @@ tts_result pipeline_internal::ops::synthesize_internal(Qwen3TTS & self,
             fprintf(stderr, "\nTiming:\n");
             fprintf(stderr, "  Tokenization:    %lld ms\n", (long long) result.t_tokenize_ms);
             fprintf(stderr, "  Speaker encode:  %lld ms\n", (long long) result.t_encode_ms);
+            if (result.t_reference_speech_project_ms != 0 ||
+                result.t_reference_speech_quantize_ms != 0) {
+                fprintf(stderr,
+                        "    speech detail: project=%lld ms compute=%lld ms read=%lld ms quant=%lld ms\n",
+                        (long long) result.t_reference_speech_project_ms,
+                        (long long) result.t_reference_speech_graph_compute_ms,
+                        (long long) result.t_reference_speech_output_read_ms,
+                        (long long) result.t_reference_speech_quantize_ms);
+            }
             fprintf(stderr, "  Code+streaming:  %lld ms\n", (long long) result.t_generate_ms);
             fprintf(stderr, "  Streaming decode:%lld ms\n", (long long) result.t_decode_ms);
             fprintf(stderr, "  Total:           %lld ms\n", (long long) result.t_total_ms);
@@ -1534,6 +1577,15 @@ tts_result pipeline_internal::ops::synthesize_internal(Qwen3TTS & self,
         fprintf(stderr, "\nTiming:\n");
         fprintf(stderr, "  Tokenization:    %lld ms\n", (long long) result.t_tokenize_ms);
         fprintf(stderr, "  Speaker encode:  %lld ms\n", (long long) result.t_encode_ms);
+        if (result.t_reference_speech_project_ms != 0 ||
+            result.t_reference_speech_quantize_ms != 0) {
+            fprintf(stderr,
+                    "    speech detail: project=%lld ms compute=%lld ms read=%lld ms quant=%lld ms\n",
+                    (long long) result.t_reference_speech_project_ms,
+                    (long long) result.t_reference_speech_graph_compute_ms,
+                    (long long) result.t_reference_speech_output_read_ms,
+                    (long long) result.t_reference_speech_quantize_ms);
+        }
         fprintf(stderr, "  Code generation: %lld ms\n", (long long) result.t_generate_ms);
         fprintf(stderr, "  Vocoder decode:  %lld ms\n", (long long) result.t_decode_ms);
         fprintf(stderr, "    graph build:   %lld ms%s\n",

@@ -112,6 +112,16 @@ struct tts_result {
     int64_t t_reference_speaker_encode_ms = 0;
     int64_t t_reference_speech_load_ms = 0;
     int64_t t_reference_speech_encode_ms = 0;
+    int64_t t_reference_speech_project_ms = 0;
+    int64_t t_reference_speech_graph_build_ms = 0;
+    int64_t t_reference_speech_graph_alloc_ms = 0;
+    int64_t t_reference_speech_input_upload_ms = 0;
+    int64_t t_reference_speech_mask_prepare_ms = 0;
+    int64_t t_reference_speech_graph_compute_ms = 0;
+    int64_t t_reference_speech_output_read_ms = 0;
+    int64_t t_reference_speech_quantize_ms = 0;
+    int64_t t_reference_speech_quantize_semantic_ms = 0;
+    int64_t t_reference_speech_quantize_acoustic_ms = 0;
 
     // Decoder timing breakdown (milliseconds)
     int64_t t_decode_graph_build_ms = 0;

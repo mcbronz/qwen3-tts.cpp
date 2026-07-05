@@ -289,6 +289,79 @@ Interpretation:
 This matters for cold CLI and uncached server requests. Preencoded or warm
 prompt paths avoid most of this cost.
 
+### Reference Encode RVQ Quantizer Split And Fix
+
+Added deeper timing around `SpeechTokenizerEncoder::encode`:
+
+- speech encoder graph build/alloc
+- input and mask upload
+- graph compute
+- projected feature readback
+- CPU semantic VQ
+- CPU acoustic residual VQ
+
+Three-run cold extraction before the RVQ change showed the real bottleneck:
+
+| Area | Average |
+| --- | ---: |
+| Wall | 3.56 s |
+| ICL prompt encode | 2497 ms |
+| Reference speech tokenize | 2034 ms |
+| Speech project graph | 123 ms |
+| Speech graph compute | 120 ms |
+| CPU RVQ quantize | 1912 ms |
+| Semantic VQ | 120 ms |
+| Acoustic VQ | 1792 ms |
+
+So the slow reference speech encode path was not the CUDA speech-tokenizer graph.
+It was the CPU residual vector quantizer, especially the 15 acoustic codebooks.
+
+Changed locally:
+
+- materialize per-codebook squared norms once at speech tokenizer load time
+- use the qwentts-style `||c||^2 - 2 * dot(residual, c)` nearest-neighbor score
+- parallelize frame-independent semantic and acoustic RVQ loops over the
+  configured CPU thread count
+- keep acoustic residual dependencies sequential within each frame
+
+Parity check:
+
+- one extracted Freeman ICL prompt after the change matched the previous JSON
+  exactly for `reference_codes` and `reference_token_ids`
+- `--threads 1` also matched the previous JSON exactly, confirming the serial
+  and parallel paths choose the same codes
+
+Three-run cold extraction after the RVQ change:
+
+| Area | Average |
+| --- | ---: |
+| Wall | 1.98 s |
+| ICL prompt encode | 901 ms |
+| Reference speech tokenize | 431 ms |
+| Speech project graph | 118 ms |
+| Speech graph compute | 115 ms |
+| CPU RVQ quantize | 313 ms |
+| Semantic VQ | 20 ms |
+| Acoustic VQ | 293 ms |
+
+Impact:
+
+- reference speech tokenization improved from about `2034 ms` to `431 ms`
+- cold ICL prompt extraction improved from about `3.56 s` wall to `1.98 s`
+- this makes qwen3's cold reference extraction faster than the earlier qwentts
+  `qwen-codec` measurement on the same Freeman reference (`3.08 s` wall)
+
+Recommended follow-up:
+
+1. Keep the RVQ parallel path if broader regression agrees with the exact-code
+   prompt parity check.
+2. Consider adding a small deterministic unit test around
+   `quantize_projected()` so future quantizer optimizations can prove exact
+   code stability without running full prompt extraction.
+3. If cold extraction still matters after this, next inspect speaker encoder
+   load/encode and text tokenizer load overhead; the speech tokenizer graph is
+   no longer the dominant reference-prep cost.
+
 ### ICL Reference Code Frame Alignment
 
 qwen3 was still producing 216 reference speech-code frames for the Freeman

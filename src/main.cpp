@@ -128,6 +128,29 @@ static void print_result_timing(const qwen3_tts::tts_result & result) {
                 (long long) result.t_reference_speech_load_ms);
         fprintf(stderr, "    speech enc:    %6lld ms\n",
                 (long long) result.t_reference_speech_encode_ms);
+        if (result.t_reference_speech_project_ms != 0 ||
+            result.t_reference_speech_quantize_ms != 0) {
+            fprintf(stderr, "      project:     %6lld ms\n",
+                    (long long) result.t_reference_speech_project_ms);
+            fprintf(stderr, "        build:     %6lld ms\n",
+                    (long long) result.t_reference_speech_graph_build_ms);
+            fprintf(stderr, "        alloc:     %6lld ms\n",
+                    (long long) result.t_reference_speech_graph_alloc_ms);
+            fprintf(stderr, "        upload:    %6lld ms\n",
+                    (long long) result.t_reference_speech_input_upload_ms);
+            fprintf(stderr, "        mask prep: %6lld ms\n",
+                    (long long) result.t_reference_speech_mask_prepare_ms);
+            fprintf(stderr, "        compute:   %6lld ms\n",
+                    (long long) result.t_reference_speech_graph_compute_ms);
+            fprintf(stderr, "        readback:  %6lld ms\n",
+                    (long long) result.t_reference_speech_output_read_ms);
+            fprintf(stderr, "      quantize:    %6lld ms\n",
+                    (long long) result.t_reference_speech_quantize_ms);
+            fprintf(stderr, "        semantic:  %6lld ms\n",
+                    (long long) result.t_reference_speech_quantize_semantic_ms);
+            fprintf(stderr, "        acoustic:  %6lld ms\n",
+                    (long long) result.t_reference_speech_quantize_acoustic_ms);
+        }
     }
     fprintf(stderr, "  Generate:  %6lld ms\n", (long long) result.t_generate_ms);
     fprintf(stderr, "  Decode:    %6lld ms\n", (long long) result.t_decode_ms);
