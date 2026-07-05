@@ -564,7 +564,8 @@ int main(int argc, char ** argv) {
         }
     }
 
-    if (!qwen3_tts::set_cpu_thread_count(threads_set ? params.n_threads : qwen3_tts::default_cpu_thread_count())) {
+    if (!qwen3_tts::set_cpu_thread_count(threads_set ? params.n_threads : qwen3_tts::default_cpu_thread_count(),
+                                         threads_set)) {
         fprintf(stderr, "Error: failed to set CPU thread count\n");
         return 1;
     }

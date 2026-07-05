@@ -351,6 +351,29 @@ Impact:
 - this makes qwen3's cold reference extraction faster than the earlier qwentts
   `qwen-codec` measurement on the same Freeman reference (`3.08 s` wall)
 
+Thread-count sweep on the i7-8750H in this Linux test machine:
+
+| Threads | Speech tokenize | CPU RVQ quantize | Wall |
+| ---: | ---: | ---: | ---: |
+| 1 | 2059 ms | 1931 ms | 3.65 s |
+| 2 | 1086 ms | 969 ms | 2.55 s |
+| 4 | 602 ms | 492 ms | 2.15 s |
+| 6 | 433 ms | 327 ms | 1.96 s |
+| 8 | 387 ms | 281 ms | 1.97 s |
+| 12 | 305 ms | 199 ms | 1.81 s |
+
+The CLI default CPU thread count remains physical cores for the GGML CPU
+backend, but the custom RVQ loop now uses logical hardware threads when the user
+did not explicitly pass `--threads`. Explicit `--threads N` is still honored.
+
+Validation after the adaptive worker change:
+
+| Mode | Speech tokenize | CPU RVQ quantize | Code parity |
+| --- | ---: | ---: | --- |
+| default auto workers | 322 ms | 198 ms | exact match |
+| `--threads 6` | 435 ms | 324 ms | exact match |
+| `--threads 1` | 1955 ms | 1847 ms | exact match |
+
 Recommended follow-up:
 
 1. Keep the RVQ parallel path if broader regression agrees with the exact-code
@@ -361,6 +384,64 @@ Recommended follow-up:
 3. If cold extraction still matters after this, next inspect speaker encoder
    load/encode and text tokenizer load overhead; the speech tokenizer graph is
    no longer the dominant reference-prep cost.
+
+### Current Post-RVQ Benchmark Snapshot
+
+Three-seed full Freeman ICL voice-clone slice at `3ee715e`, before adaptive RVQ
+worker selection:
+
+| Area | Average |
+| --- | ---: |
+| Wall | 8.07 s |
+| Total pipeline | 5702 ms |
+| Encode | 812 ms |
+| Speech encode | 433 ms |
+| Speaker encode | 251 ms |
+| Generate | 4294 ms |
+| Decode | 593 ms |
+| Audio | 8.96 s |
+| Wall ms/audio-s | 901.0 |
+| Generate ms/frame | 38.34 |
+
+The same three seeds with explicit `--threads 12`:
+
+| Area | Average |
+| --- | ---: |
+| Wall | 8.01 s |
+| Total pipeline | 5583 ms |
+| Encode | 690 ms |
+| Speech encode | 306 ms |
+| Speech quantize | 197 ms |
+| Generate | 4296 ms |
+| Decode | 596 ms |
+| Audio | 8.96 s |
+| Wall ms/audio-s | 893.6 |
+| Generate ms/frame | 38.36 |
+
+Current preencoded timing build, same three seeds:
+
+| Area | Average | Per frame |
+| --- | ---: | ---: |
+| Build prompt | 30.4 ms | n/a |
+| Reference-code embed | 9.2 ms | n/a |
+| Prefill forward | 127.5 ms | n/a |
+| Talker total | 1670.2 ms | 14.91 ms |
+| Code Predictor total | 2487.9 ms | 22.21 ms |
+| Total generate | 4325.3 ms | 38.62 ms |
+| Decode | 608.3 ms | n/a |
+
+Interpretation:
+
+- The cold reference-prep gap is no longer the dominant problem.
+- The hot AR loop is now effectively tied with qwentts on this GPU: qwen3
+  Talker + Code Predictor is about `37.13 ms/frame`, and qwentts' comparable
+  AR loop was about `37.25 ms/frame`.
+- qwen3's `Total generate` is still about `38.6 ms/frame` because it includes
+  prompt build and prefill accounting. On these short runs, that fixed overhead
+  amortizes to about `1.5 ms/frame`.
+- The next useful generation work should target fixed per-request costs
+  (prompt build, first-run setup, model load) or require a deeper graph/scheduler
+  change than the earlier reset-context arena experiment.
 
 ### ICL Reference Code Frame Alignment
 

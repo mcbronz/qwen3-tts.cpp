@@ -951,7 +951,11 @@ bool SpeechTokenizerEncoder::quantize_projected(const float * semantic_features,
     codes.n_codebooks = valid_quantizers;
     codes.codes.assign((size_t) n_frames * (size_t) valid_quantizers, 0);
 
-    const int32_t n_workers = std::max<int32_t>(1, std::min<int32_t>(n_frames, get_cpu_thread_count()));
+    const int32_t configured_threads = get_cpu_thread_count();
+    const int32_t rvq_threads = cpu_thread_count_is_explicit()
+        ? configured_threads
+        : std::max(configured_threads, default_parallel_thread_count());
+    const int32_t n_workers = std::max<int32_t>(1, std::min<int32_t>(n_frames, rvq_threads));
     auto run_parallel = [&](auto && fn) {
         if (n_workers <= 1 || n_frames < 2) {
             fn(0, n_frames);
