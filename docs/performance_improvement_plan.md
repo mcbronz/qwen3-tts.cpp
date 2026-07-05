@@ -374,6 +374,10 @@ Validation after the adaptive worker change:
 | `--threads 6` | 435 ms | 324 ms | exact match |
 | `--threads 1` | 1955 ms | 1847 ms | exact match |
 
+Added a synthetic `quantize_projected()` test that loads the real tokenizer
+codebooks, quantizes the same deterministic projected features with explicit
+serial workers and automatic parallel workers, and requires exact code equality.
+
 Recommended follow-up:
 
 1. Keep the RVQ parallel path if broader regression agrees with the exact-code
