@@ -14,6 +14,10 @@ struct qwen3_tts_context {
     qwen3_tts::Qwen3TTS tts;
     qwen3_tts_progress_callback progress_callback = nullptr;
     void* user_data = nullptr;
+    qwen3_tts_cancel_callback cancel_callback = nullptr;
+    void* cancel_user_data = nullptr;
+    qwen3_tts_stage_callback stage_callback = nullptr;
+    void* stage_user_data = nullptr;
     std::string last_error;
 };
 
@@ -494,5 +498,42 @@ void qwen3_tts_set_progress_callback(
         });
     } else {
         ctx->tts.set_progress_callback(nullptr);
+    }
+}
+
+void qwen3_tts_set_cancel_callback(
+    qwen3_tts_context_t* ctx,
+    qwen3_tts_cancel_callback callback,
+    void* user_data
+) {
+    if (!ctx) return;
+    ctx->cancel_callback = callback;
+    ctx->cancel_user_data = user_data;
+    if (callback) {
+        ctx->tts.set_cancel_callback([ctx]() {
+            return ctx->cancel_callback &&
+                ctx->cancel_callback(ctx->cancel_user_data) != 0;
+        });
+    } else {
+        ctx->tts.set_cancel_callback(nullptr);
+    }
+}
+
+void qwen3_tts_set_stage_callback(
+    qwen3_tts_context_t* ctx,
+    qwen3_tts_stage_callback callback,
+    void* user_data
+) {
+    if (!ctx) return;
+    ctx->stage_callback = callback;
+    ctx->stage_user_data = user_data;
+    if (callback) {
+        ctx->tts.set_stage_callback([ctx](const char * stage) {
+            if (ctx->stage_callback) {
+                ctx->stage_callback(stage, ctx->stage_user_data);
+            }
+        });
+    } else {
+        ctx->tts.set_stage_callback(nullptr);
     }
 }

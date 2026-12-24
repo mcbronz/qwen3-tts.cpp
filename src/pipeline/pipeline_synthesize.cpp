@@ -1360,6 +1360,10 @@ tts_result pipeline_internal::ops::synthesize_internal(Qwen3TTS & self,
     const bool wants_progress = (bool) self.progress_callback_;
     if (streaming || wants_progress) {
         frame_callback = [&](const int32_t * frame_codes, int32_t frame_codebooks, int32_t frame_index) {
+            if (self.is_cancelled()) {
+                stream_error = "Speech generation cancelled";
+                return false;
+            }
             if (self.progress_callback_) {
                 self.progress_callback_(frame_index + 1, params.max_audio_tokens);
             }
@@ -1385,7 +1389,9 @@ tts_result pipeline_internal::ops::synthesize_internal(Qwen3TTS & self,
                                     reference_codes_ptr ? reference_codes_ptr->n_frames : 0,
                                     reference_codes_ptr ? reference_codes_ptr->n_codebooks : 0,
                                     (streaming || wants_progress) ? &frame_callback : nullptr)) {
-        result.error_msg = stream_error.empty()
+        result.error_msg = self.is_cancelled()
+            ? "Speech generation cancelled"
+            : stream_error.empty()
             ? "Failed to generate speech codes: " + self.transformer_.get_error()
             : stream_error;
         return result;
@@ -1490,6 +1496,11 @@ tts_result pipeline_internal::ops::synthesize_internal(Qwen3TTS & self,
     }
 
     int64_t t_decode_start = get_time_ms();
+    self.report_stage("decoding");
+    if (self.is_cancelled()) {
+        result.error_msg = "Speech generation cancelled";
+        return result;
+    }
     if (!self.decoder_loaded_) {
         int64_t t_decoder_load_start = get_time_ms();
         if (self.decoder_model_path_.empty()) {
@@ -1538,6 +1549,10 @@ tts_result pipeline_internal::ops::synthesize_internal(Qwen3TTS & self,
 
     if (!self.audio_decoder_.decode(decoder_code_data, decoder_frames, result.audio)) {
         result.error_msg = "Failed to decode speech codes: " + self.audio_decoder_.get_error();
+        return result;
+    }
+    if (self.is_cancelled()) {
+        result.error_msg = "Speech generation cancelled";
         return result;
     }
     const audio_decoder_timing & decoder_timing = self.audio_decoder_.get_last_timing();

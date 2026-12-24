@@ -99,6 +99,8 @@ typedef struct {
 } qwen3_tts_audio_chunk_t;
 
 typedef void (*qwen3_tts_progress_callback)(int tokens_generated, int max_tokens, void* user_data);
+typedef int32_t (*qwen3_tts_cancel_callback)(void* user_data);
+typedef void (*qwen3_tts_stage_callback)(const char* stage, void* user_data);
 typedef int32_t (*qwen3_tts_audio_chunk_callback)(
     const qwen3_tts_audio_chunk_t* chunk,
     void* user_data
@@ -220,6 +222,16 @@ QWEN3_TTS_API void qwen3_tts_free_result(qwen3_tts_result_t result);
 QWEN3_TTS_API void qwen3_tts_set_progress_callback(
     qwen3_tts_context_t* ctx, 
     qwen3_tts_progress_callback callback, 
+    void* user_data
+);
+QWEN3_TTS_API void qwen3_tts_set_cancel_callback(
+    qwen3_tts_context_t* ctx,
+    qwen3_tts_cancel_callback callback,
+    void* user_data
+);
+QWEN3_TTS_API void qwen3_tts_set_stage_callback(
+    qwen3_tts_context_t* ctx,
+    qwen3_tts_stage_callback callback,
     void* user_data
 );
 

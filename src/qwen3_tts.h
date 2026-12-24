@@ -156,6 +156,8 @@ struct tts_model_capabilities {
 
 // Progress callback type
 using tts_progress_callback_t = std::function<void(int tokens_generated, int max_tokens)>;
+using tts_cancel_callback_t = std::function<bool()>;
+using tts_stage_callback_t = std::function<void(const char * stage)>;
 
 enum tts_text_alignment_kind {
     TTS_TEXT_ALIGNMENT_NONE = 0,
@@ -274,6 +276,10 @@ public:
     
     // Set progress callback
     void set_progress_callback(tts_progress_callback_t callback);
+    void set_cancel_callback(tts_cancel_callback_t callback);
+    void set_stage_callback(tts_stage_callback_t callback);
+    bool is_cancelled() const;
+    void report_stage(const char * stage) const;
     
     // Get error message
     const std::string & get_error() const { return error_msg_; }
@@ -326,6 +332,8 @@ private:
     std::string tokenizer_model_path_;
     std::string decoder_model_path_;
     tts_progress_callback_t progress_callback_;
+    tts_cancel_callback_t cancel_callback_;
+    tts_stage_callback_t stage_callback_;
 };
 
 // Utility: Load audio file (WAV format)
